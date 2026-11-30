@@ -1,6 +1,7 @@
 """Servizio HTTP per le sale d'attesa di Zhuki Race."""
 import argparse
 import json
+import math
 import os
 import secrets
 import threading
@@ -18,7 +19,7 @@ SCADENZA = 45
 def pulisci_stanze(adesso):
     for codice, stanza in list(STANZE.items()):
         membri = stanza["membri"]
-        if adesso - membri[stanza["host"]]["ultimo"] > SCADENZA:
+        if not membri or (not stanza.get("gara") and adesso - membri[stanza["host"]]["ultimo"] > SCADENZA):
             del STANZE[codice]
             continue
         for token, membro in list(membri.items()):
@@ -51,85 +52,45 @@ def richiesta(azione, dati):
             return 404, {"errore": "Stanza chiusa o codice inesistente."}
         membri = stanza["membri"]
         if azione in ("crea", "entra"):
+            if stanza.get("gara"):
+                return 409, {"errore": "La gara è già iniziata."}
             if len(membri) >= stanza["capienza"]:
                 return 409, {"errore": "La stanza è piena."}
             if azione == "entra":
                 token = secrets.token_urlsafe(24)
             membri[token] = {"nome": dati.get("nome", "")[:20].strip() or "Giocatore",
                               "zhuki": dati.get("zhuki", "")[:30].strip() or "Piaggio",
-                              "pronto": False, "ultimo": adesso}
+                              "pronto": False, "ultimo": adesso, "id": secrets.token_hex(6)}
         elif token not in membri:
             return 403, {"errore": "Sessione della stanza scaduta."}
         elif azione == "esci":
-            if token == stanza["host"]:
+            if token == stanza["host"] and not stanza.get("gara"):
                 del STANZE[codice]
             else:
                 del membri[token]
             return 200, {}
         elif azione == "pronto":
             membri[token]["pronto"] = dati.get("pronto") is True
-        membri[token]["ultimo"] = adesso
-        return 200, {
-            "codice": codice, "token": token, "pista": PISTE[stanza["pista"]],
-            "pronto": membri[token]["pronto"], "capienza": stanza["capienza"],
-            "giocatori": [{k: membro[k] for k in ("nome", "zhuki", "pronto")} |
-                          {"host": chiave == stanza["host"]}
-                          for chiave, membro in membri.items()],
-        }
-
-
-class Gestore(BaseHTTPRequestHandler):
-    timeout = 8
-
-    def do_GET(self):
-        if self.path != "/salute":
-            self.send_error(404)
-            return
-        self.rispondi(200, {"stato": "ok"})
-
-    def do_POST(self):
-        azione = self.path.removeprefix("/stanze/")
-        if not self.path.startswith("/stanze/") or azione not in {"crea", "entra", "stato", "pronto", "esci"}:
-            self.send_error(404)
-            return
-        try:
-            lunghezza = int(self.headers.get("Content-Length", "0"))
-            if not 0 < lunghezza <= 2048:
-                raise ValueError
-            dati = json.loads(self.rfile.read(lunghezza))
-            if not isinstance(dati, dict) or any(
-                not isinstance(dati.get(k, ""), str) for k in ("codice", "token", "nome", "zhuki")
-            ):
-                raise ValueError
-            stato, risposta = richiesta(azione, dati)
-        except (ValueError, UnicodeError):
-            stato, risposta = 400, {"errore": "Richiesta non valida."}
-        self.rispondi(stato, risposta)
-
-    def rispondi(self, stato, risposta):
-        corpo = json.dumps(risposta).encode()
-        self.send_response(stato)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(corpo)))
-        self.end_headers()
-        self.wfile.write(corpo)
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8765")))
-    parser.add_argument("--locale-temporaneo", action="store_true")
-    args = parser.parse_args()
-    with ThreadingHTTPServer((args.host, args.port), Gestore) as server:
-        if not args.locale_temporaneo:
-            server.serve_forever()
-        else:
-            server.timeout = 1
-            ultima_attivita = time.monotonic()
-            while time.monotonic() - ultima_attivita < 30:
-                server.handle_request()
-                with BLOCCO:
-                    pulisci_stanze(time.monotonic())
-                    if STANZE:
-                        ultima_attivita = time.monotonic()
+        elif azione == "avvia":
+            if token != stanza["host"]:
+                return 403, {"errore": "Solo l’host può avviare."}
+            if not stanza.get("gara"):
+                if len(membri) < 2 or not all(m["pronto"] for m in membri.values()):
+                    return 409, {"errore": "Servono almeno due giocatori, tutti pronti."}
+                stanza["gara"] = {"partenza": None, "posti": [m["id"] for m in membri.values()],
+                                  "pose": {}, "arrivi": {}, "scadenza": adesso + 60}
+        elif azione in ("caricato", "gara"):
+            gara = stanza.get("gara")
+            if not gara:
+                return 409, {"errore": "La gara non è stata avviata."}
+            giocatore = membri[token]
+            if azione == "caricato":
+                giocatore["caricato"] = True
+            elif gara["partenza"] is not None and adesso >= gara["partenza"]:
+                posa = dati.get("posa")
+                if isinstance(posa, list) and len(posa) == 7 and all(
+                    type(v) in (int, float) and abs(v) <= 100000 for v in posa
+                ):
+                    gara["pose"][giocatore["id"]] = posa
+                tempo = dati.get("tempo")
+                if type(tempo) in (int, float) and math.isfinite(tempo) and 2 <= tempo <= min(600, adesso - gara["partenza"] + 2):
