@@ -136,6 +136,9 @@ class Gestore(BaseHTTPRequestHandler):
         self.rispondi(200, {"stato": "ok"})
 
     def do_POST(self):
+        if self.path == "/gironi":
+            self.gestisci_gironi()
+            return
         azione = self.path.removeprefix("/stanze/")
         if not self.path.startswith("/stanze/") or azione not in {"crea", "entra", "stato", "pronto", "esci", "avvia", "caricato", "gara"}:
             self.send_error(404)
@@ -152,6 +155,25 @@ class Gestore(BaseHTTPRequestHandler):
             stato, risposta = richiesta(azione, dati)
         except (ValueError, UnicodeError):
             stato, risposta = 400, {"errore": "Richiesta non valida."}
+        self.rispondi(stato, risposta)
+
+    def gestisci_gironi(self):
+        try:
+            lunghezza = int(self.headers.get("Content-Length", "0"))
+            if not 0 < lunghezza <= 2048:
+                raise ValueError
+            dati = json.loads(self.rfile.read(lunghezza))
+            if not isinstance(dati, dict):
+                raise ValueError
+        except (ValueError, UnicodeError):
+            self.rispondi(400, {"messaggio": "Richiesta non valida"})
+            return
+        try:
+            from gironi import richiesta_gironi
+            stato, risposta = richiesta_gironi(self.headers.get("Authorization", ""), dati)
+        except Exception as errore:
+            self.log_error("Gironi: %s", type(errore).__name__)
+            stato, risposta = 503, {"messaggio": "Girone temporaneamente non disponibile"}
         self.rispondi(stato, risposta)
 
     def rispondi(self, stato, risposta):
