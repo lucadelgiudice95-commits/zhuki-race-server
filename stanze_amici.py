@@ -136,7 +136,7 @@ class Gestore(BaseHTTPRequestHandler):
         self.rispondi(200, {"stato": "ok"})
 
     def do_POST(self):
-        if self.path == "/gironi":
+        if self.path in ("/gironi", "/classificata") or self.path.startswith("/corse_classificate/"):
             self.gestisci_gironi()
             return
         azione = self.path.removeprefix("/stanze/")
@@ -160,7 +160,7 @@ class Gestore(BaseHTTPRequestHandler):
     def gestisci_gironi(self):
         try:
             lunghezza = int(self.headers.get("Content-Length", "0"))
-            if not 0 < lunghezza <= 2048:
+            if not 0 < lunghezza <= 8192:
                 raise ValueError
             dati = json.loads(self.rfile.read(lunghezza))
             if not isinstance(dati, dict):
@@ -169,8 +169,16 @@ class Gestore(BaseHTTPRequestHandler):
             self.rispondi(400, {"messaggio": "Richiesta non valida"})
             return
         try:
-            from gironi import richiesta_gironi
-            stato, risposta = richiesta_gironi(self.headers.get("Authorization", ""), dati)
+            if self.path.startswith("/corse_classificate/"):
+                from corse_classificate import richiesta_corsa
+                stato, risposta = richiesta_corsa(self.path.rsplit("/", 1)[-1], dati)
+                self.rispondi(stato, risposta)
+                return
+            if self.path == "/classificata":
+                from ricerca_classificata import richiesta_classificata as gestore
+            else:
+                from gironi import richiesta_gironi as gestore
+            stato, risposta = gestore(self.headers.get("Authorization", ""), dati)
         except Exception as errore:
             self.log_error("Gironi: %s", type(errore).__name__)
             stato, risposta = 503, {"messaggio": "Girone temporaneamente non disponibile"}

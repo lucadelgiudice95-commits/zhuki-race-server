@@ -1,0 +1,118 @@
+"""Abbinamento per gare classificate. Lo stato è in memoria come per le stanze."""
+from dataclasses import dataclass
+from secrets import randbits, token_urlsafe
+from statistics import median_low
+from threading import Lock
+from time import monotonic
+
+POSTI = 6
+ATTESA = 15
+SCADENZA_RICERCA = 25
+SCADENZA_ASSEGNAZIONE = 60
+
+
+@dataclass(frozen=True)
+class Pilota:
+    uid: str
+    nome: str
+    zhuki: str
+    livello: int
+
+
+@dataclass(frozen=True)
+class Iscrizione:
+    pilota: Pilota
+    arrivo: float
+    ultimo_contatto: float
+
+
+@dataclass(frozen=True)
+class Concorrente:
+    id: str
+    nome: str
+    zhuki: str
+    livello: int
+    bot: bool
+
+
+@dataclass(frozen=True)
+class Gara:
+    id: str
+    seed: int
+    concorrenti: tuple[Concorrente, ...]
+
+
+class CodaClassificata:
+    def __init__(self, bot: tuple[tuple[str, str], ...], orologio=monotonic):
+        if len(bot) < POSTI - 1:
+            raise ValueError("Occorrono cinque profili bot distinti")
+        self._bot = bot
+        self._orologio = orologio
+        self._blocco = Lock()
+        self._attesa: dict[str, Iscrizione] = {}
+        self._assegnate: dict[str, tuple[Gara, float]] = {}
+
+    def cerca(self, pilota: Pilota) -> Gara | None:
+        """Il chiamante deve usare l'UID autenticato e il livello letto dal profilo."""
+        with self._blocco:
+            ora = self._orologio()
+            self._aggiorna(ora)
+            if pilota.uid in self._assegnate:
+                return self._assegnate[pilota.uid][0]
+            iscrizione = self._attesa.get(pilota.uid)
+            arrivo = iscrizione.arrivo if iscrizione else ora
+            self._attesa[pilota.uid] = Iscrizione(pilota, arrivo, ora)
+            self._aggiorna(ora)
+            assegnazione = self._assegnate.get(pilota.uid)
+            return assegnazione[0] if assegnazione else None
+
+    def stato(self, uid: str) -> dict:
+        with self._blocco:
+            ora = self._orologio()
+            self._aggiorna(ora)
+            iscrizione = self._attesa.get(uid)
+            if iscrizione is None:
+                return {"in_coda": False, "reali": 0, "secondi": 0}
+            return {"in_coda": True, "reali": min(POSTI, len(self._attesa)),
+                    "secondi": max(0, int(ATTESA - (ora - iscrizione.arrivo) + 0.999))}
+
+    def annulla(self, uid: str) -> Gara | None:
+        """Se la gara è già stata assegnata restituisce la gara, così il client può ritirarsi."""
+        with self._blocco:
+            ora = self._orologio()
+            self._attesa.pop(uid, None)
+            self._aggiorna(ora)
+            assegnazione = self._assegnate.get(uid)
+            return assegnazione[0] if assegnazione else None
+
+    def _aggiorna(self, ora: float) -> None:
+        self._attesa = {
+            uid: voce for uid, voce in self._attesa.items()
+            if ora - voce.ultimo_contatto < SCADENZA_RICERCA
+        }
+        self._assegnate = {
+            uid: voce for uid, voce in self._assegnate.items()
+            if ora < voce[1]
+        }
+        while self._attesa:
+            primi = list(self._attesa.values())[:POSTI]
+            if len(primi) < POSTI and ora - primi[0].arrivo < ATTESA:
+                return
+            self._crea_gara(primi, ora)
+
+    def _crea_gara(self, primi: list[Iscrizione], ora: float) -> None:
+        id_gara = token_urlsafe(16)
+        reali = tuple(voce.pilota for voce in primi)
+        concorrenti = [
+            Concorrente(pilota.uid, pilota.nome, pilota.zhuki, pilota.livello, False)
+            for pilota in reali
+        ]
+        # In caso di due livelli centrali diversi si usa il più basso.
+        livello_bot = median_low([pilota.livello for pilota in reali])
+        for indice in range(POSTI - len(reali)):
+            nome, zhuki = self._bot[indice]
+            concorrenti.append(Concorrente(f"bot:{id_gara}:{indice}", nome, zhuki, livello_bot, True))
+        gara = Gara(id_gara, randbits(53), tuple(concorrenti))
+        for pilota in reali:
+            del self._attesa[pilota.uid]
+            self._assegnate[pilota.uid] = (gara, ora + SCADENZA_ASSEGNAZIONE)
