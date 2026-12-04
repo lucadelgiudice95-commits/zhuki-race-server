@@ -7,6 +7,7 @@ from time import monotonic
 
 PISTA = "res://PISTE/IsolaDeiRelitti/isola_dei_relitti.tscn"
 ELITRE = (5, 3, 1, -1, -3, -5)
+ATTESA_ARRIVI = 8.0
 BLOCCO = Lock()
 CORSE = {}
 
@@ -45,6 +46,8 @@ def campione(corsa, concorrente, dati, ora):
     trascorso = ora - corsa["partenza"]
     if type(tempo) in (int, float) and isfinite(tempo) and 2 <= tempo <= min(600, trascorso + 2):
         corsa["arrivi"].setdefault(concorrente, tempo)
+        if concorrente in corsa["token"]:
+            corsa.setdefault("fine_arrivi", ora + ATTESA_ARRIVI)
 
 def assente(corsa, uid, ora):
     return uid not in corsa["arrivi"] and ora - corsa["contatti"][uid] > 22
@@ -82,16 +85,18 @@ def richiesta_corsa(azione, dati):
             if corsa["partenza"] is None and attivi and attivi <= corsa["caricati"]:
                 corsa["partenza"] = ora + 5
             partenza = corsa["partenza"]
-            if azione == "gara" and partenza is not None and ora >= partenza and uid in attivi:
+            if (azione == "gara" and partenza is not None and ora >= partenza
+                    and ora <= corsa.get("fine_arrivi", inf) and uid in attivi):
                 campione(corsa, uid, dati, ora)
                 dati_bot = dati.get("bot")
                 if uid == corsa["host"] and isinstance(dati_bot, dict):
                     for id_bot in bots:
                         campione(corsa, id_bot, dati_bot.get(id_bot), ora)
-            annullata = not attivi or (bool(bots) and corsa["host"] not in attivi and not bots <= corsa["arrivi"].keys())
+            annullata = not attivi or (not corsa["arrivi"] and bool(bots) and corsa["host"] not in attivi and not bots <= corsa["arrivi"].keys())
             annullata |= partenza is None and ora - corsa["creata"] > 60
             conclusa = annullata or (partenza is not None and (
-                (attivi | bots) <= corsa["arrivi"].keys() or ora - partenza >= 240
+                (attivi | bots) <= corsa["arrivi"].keys() or ora >= corsa.get("fine_arrivi", inf)
+                or ora - partenza >= 240
             ))
             if conclusa:
                 corsa["conclusa"] = True

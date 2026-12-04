@@ -86,7 +86,8 @@ def richiesta(azione, dati):
             giocatore = membri[token]
             if azione == "caricato":
                 giocatore["caricato"] = True
-            elif gara["partenza"] is not None and adesso >= gara["partenza"]:
+            elif (not gara.get("conclusa", False) and gara["partenza"] is not None
+                  and gara["partenza"] <= adesso <= gara.get("fine_arrivi", math.inf)):
                 posa = dati.get("posa")
                 if isinstance(posa, list) and len(posa) == 7 and all(
                     type(v) in (int, float) and abs(v) <= 100000 for v in posa
@@ -95,6 +96,7 @@ def richiesta(azione, dati):
                 tempo = dati.get("tempo")
                 if type(tempo) in (int, float) and math.isfinite(tempo) and 2 <= tempo <= min(600, adesso - gara["partenza"] + 2):
                     gara["arrivi"].setdefault(giocatore["id"], tempo)
+                    gara.setdefault("fine_arrivi", adesso + 8.0)
         membri[token]["ultimo"] = adesso
         gara = stanza.get("gara")
         stato_gara = {}
@@ -103,9 +105,10 @@ def richiesta(azione, dati):
                 gara["partenza"] = adesso + 5
             partenza = gara["partenza"]
             attivi = {m["id"] for m in membri.values()}
-            conclusa = len(attivi) < 2 or (partenza is None and adesso >= gara["scadenza"]) or (
-                partenza is not None and (attivi <= gara["arrivi"].keys() or adesso >= partenza + 600))
-            if adesso >= gara.get("prossima_classifica", 0) or conclusa:
+            conclusa = gara.get("conclusa", False) or len(attivi) < 2 or (partenza is None and adesso >= gara["scadenza"]) or (
+                partenza is not None and (attivi <= gara["arrivi"].keys() or adesso >= gara.get("fine_arrivi", math.inf)
+                                            or adesso >= partenza + 600))
+            if not gara.get("conclusa", False) and (adesso >= gara.get("prossima_classifica", 0) or conclusa):
                 posti = gara["posti"]
                 gara["classifica"] = sorted(posti, key=lambda id_giocatore: (
                     id_giocatore not in attivi and id_giocatore not in gara["arrivi"],
@@ -113,6 +116,7 @@ def richiesta(azione, dati):
                     -gara["pose"].get(id_giocatore, [0, 0, 0, 0, 0, 0, -1.5])[6],
                     posti.index(id_giocatore)))
                 gara["prossima_classifica"] = adesso + 0.4
+                gara["conclusa"] = conclusa
             stato_gara = {"pista": stanza["pista"], "posti": gara["posti"],
                           "secondi": -999 if partenza is None else partenza - adesso,
                           "pose": gara["pose"], "arrivi": gara["arrivi"], "classifica": gara["classifica"], "conclusa": conclusa}
