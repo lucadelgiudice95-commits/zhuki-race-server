@@ -53,8 +53,7 @@ def campione(corsa, concorrente, dati, ora):
     trascorso = ora - corsa["partenza"]
     if type(tempo) in (int, float) and isfinite(tempo) and 2 <= tempo <= min(600, trascorso + 2):
         corsa["arrivi"].setdefault(concorrente, tempo)
-        if concorrente in corsa["token"]:
-            corsa.setdefault("fine_arrivi", ora + ATTESA_ARRIVI)
+        corsa.setdefault("fine_arrivi", ora + ATTESA_ARRIVI)
 
 def assente(corsa, uid, ora):
     return uid not in corsa["arrivi"] and ora - corsa["contatti"][uid] > 22
@@ -93,7 +92,7 @@ def richiesta_corsa(azione, dati):
                 corsa["partenza"] = ora + 5
             partenza = corsa["partenza"]
             if (azione == "gara" and partenza is not None and ora >= partenza
-                    and ora <= corsa.get("fine_arrivi", inf) and uid in attivi):
+                    and ora < corsa.get("fine_arrivi", inf) and uid in attivi):
                 campione(corsa, uid, dati, ora)
                 dati_bot = dati.get("bot")
                 if uid == corsa["host"] and isinstance(dati_bot, dict):
@@ -101,24 +100,28 @@ def richiesta_corsa(azione, dati):
                         campione(corsa, id_bot, dati_bot.get(id_bot), ora)
             annullata = not attivi or (not corsa["arrivi"] and bool(bots) and corsa["host"] not in attivi and not bots <= corsa["arrivi"].keys())
             annullata |= partenza is None and ora - corsa["creata"] > 60
-            conclusa = annullata or (partenza is not None and (
-                (attivi | bots) <= corsa["arrivi"].keys() or ora >= corsa.get("fine_arrivi", inf)
-                or ora - partenza >= 240
-            ))
+            scadenza = corsa.get("fine_arrivi")
+            scaduta = scadenza is not None and ora >= scadenza
+            conclusa = (annullata or scaduta or
+                        (scadenza is None and partenza is not None and ora - partenza >= 240))
             if conclusa:
                 corsa["conclusa"] = True
                 corsa["annullata"] = annullata
+                corsa["validi"] = set() if annullata else (
+                    attivi | (set(corsa["arrivi"]) & set(corsa["token"])))
                 corsa["classifica"] = sorted((p.id for p in griglia), key=lambda p: (
+                    p in corsa["usciti"] and p not in corsa["arrivi"],
                     corsa["arrivi"].get(p, inf), -corsa["pose"].get(p, [0]*7)[6], p))
         partenza = corsa["partenza"]
         arrivi = corsa["arrivi"]
         classifica = corsa["classifica"]
-        punti = (ELITRE[classifica.index(uid)] if classifica and uid in arrivi
-                 and not corsa.get("annullata") else None)
+        esito_valido = uid in corsa.get("validi", ())
+        punti = ELITRE[classifica.index(uid)] if esito_valido else None
         return 200, {
             "giocatori": [{"id": p.id} for p in griglia if p.id not in corsa["usciti"]],
             "gara": {"secondi": -999 if partenza is None else partenza - ora,
                      "pose": corsa["pose"].copy(), "arrivi": arrivi.copy(),
                      "classifica": list(classifica), "conclusa": corsa["conclusa"],
-                     "annullata": corsa.get("annullata", False), "elitre": punti},
+                     "annullata": corsa.get("annullata", False),
+                     "esito_valido": esito_valido, "elitre": punti},
         }
