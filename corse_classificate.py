@@ -1,11 +1,18 @@
 """Sessioni della Classificata. Il server fissa griglia, partenza e ordine d'arrivo."""
 from dataclasses import asdict
 from math import isfinite, inf
-from secrets import token_urlsafe
+from secrets import choice, token_urlsafe
 from threading import Lock
 from time import monotonic
 
-PISTA = "res://PISTE/IsolaDeiRelitti/isola_dei_relitti.tscn"
+PISTE = (
+    "res://PISTE/BoscoSmeraldo/vegetazione.tscn",
+    "res://PISTE/IsolaDeiRelitti/isola_dei_relitti.tscn",
+    "res://PISTE/SerraCarnivore/serra.tscn",
+    "res://PISTE/MulinoTorrente/mulino.tscn",
+    "res://PISTE/CittaScambi/citta.tscn",
+    "res://PISTE/CanyonLanterne/main.tscn",
+)
 ELITRE = (5, 3, 1, -1, -3, -5)
 ATTESA_ARRIVI = 8.0
 BLOCCO = Lock()
@@ -20,7 +27,7 @@ def sessione(gara, uid):
         if gara.id not in CORSE:
             reali = [p.id for p in gara.concorrenti if not p.bot]
             CORSE[gara.id] = {
-                "creata": ora, "gara": gara, "host": reali[0],
+                "creata": ora, "gara": gara, "host": reali[0], "pista": choice(PISTE),
                 "token": {p: token_urlsafe(27) for p in reali},
                 "caricati": set(), "usciti": set(), "contatti": {p: ora for p in reali}, "partenza": None,
                 "pose": {}, "arrivi": {}, "classifica": [], "conclusa": False,
@@ -30,7 +37,7 @@ def sessione(gara, uid):
             "url": "https://zhuki-race-server.onrender.com", "codice": gara.id,
             "token": corsa["token"][uid], "id": uid,
             "giocatori": [asdict(p) for p in gara.concorrenti],
-            "posti": [p.id for p in gara.concorrenti], "pista": PISTA,
+            "posti": [p.id for p in gara.concorrenti], "pista": corsa["pista"],
             "classificata": True, "host_bot": corsa["host"] == uid, "seed": gara.seed,
         }
 
