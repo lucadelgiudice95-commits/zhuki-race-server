@@ -11,6 +11,10 @@ NOMI = ("Guscio", "Esploratore", "Sentinella", "Custode", "Scarabeo", "Cacciator
 SALGONO = (11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
 SCENDONO = (0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
 SOGLIE = (0, 50, 150, 300, 500, 800, 1200, 1700, 2300, 3000, 3900, 5000)
+RARITA_PREMI = ('comune', 'comune', 'raro', 'raro', 'raro', 'epico',
+                'epico', 'epico', 'leggendario', 'leggendario', 'leggendario', 'mitico')
+FOGLIE_PREMI = (150, 200, 250, 300, 350, 425, 500, 575, 650, 750, 850, 1000)
+SCARABINI_PREMI = (500, 650, 800, 1000, 1250, 1500, 1800, 2100, 2500, 3000, 3500, 4000)
 TITOLI = json.loads(Path(__file__).with_name("titoli.json").read_text(encoding="utf-8"))
 
 
@@ -78,19 +82,21 @@ def ordine(membri):
 
 def risultato(id_premio, rango, posto, totale, gare):
     sale = SALGONO[rango - 1] * totale // 50 if totale >= 10 else 0
+    if totale == 1 and rango < len(NOMI):
+        sale = 1
     scende = SCENDONO[rango - 1] * totale // 50 if totale >= 10 else 0
     fascia = 0 if posto <= sale else 2 if posto > totale - scende else 1
     destinazione = rango + (1, 0, -1)[fascia]
     premio = gare >= 5
     scarabeo = fascia == 0 or rango == 12 and posto == 1
-    fascia_rango = (rango - 1) // 3
+    indice_rango = rango - 1
     return {
         "id": id_premio, "rango": rango, "posto": posto,
         "fascia": fascia, "destinazione": destinazione,
         "risultato": ("Promosso a ", "Rimani in ", "Retrocesso a ")[fascia] + NOMI[destinazione - 1],
-        "scarabeo": ("comune", "raro", "epico", "leggendario")[fascia_rango] if premio and scarabeo else "",
-        "foglie": (150, 250, 400, 600)[fascia_rango] if premio and fascia == 1 and not scarabeo else 0,
-        "scarabini": (150, 300, 500, 800)[fascia_rango] if premio and fascia == 1 and not scarabeo else 0,
+        "scarabeo": RARITA_PREMI[indice_rango] if premio and scarabeo else "",
+        "foglie": FOGLIE_PREMI[indice_rango] if premio and fascia == 1 and not scarabeo else 0,
+        "scarabini": SCARABINI_PREMI[indice_rango] if premio and fascia == 1 and not scarabeo else 0,
         "bonus_podio": (1000, 600, 350)[posto - 1] if premio and posto <= 3 else 0,
     }
 
