@@ -9,7 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PISTE = ("Bosco Smeraldo", "Isola dei Relitti", "Serra delle Carnivore",
-         "Mulino del Torrente", "Viale del Sole")
+         "Mulino del Torrente", "Viale del Sole", "Canyon delle Lanterne")
 ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 STANZE = {}
 BLOCCO = threading.Lock()
