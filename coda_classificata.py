@@ -17,6 +17,7 @@ class Pilota:
     nome: str
     zhuki: str
     livello: int
+    livello_account: int | None = None
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class Concorrente:
     zhuki: str
     livello: int
     bot: bool
+    livello_account: int | None = None
 
 
 @dataclass(frozen=True)
@@ -73,8 +75,18 @@ class CodaClassificata:
             iscrizione = self._attesa.get(uid)
             if iscrizione is None:
                 return {"in_coda": False, "reali": 0, "secondi": 0}
-            return {"in_coda": True, "reali": min(POSTI, len(self._attesa)),
-                    "secondi": max(0, int(ATTESA - (ora - iscrizione.arrivo) + 0.999))}
+            giocatori = [voce.pilota for voce in list(self._attesa.values())[:POSTI]]
+            primo_arrivo = next(iter(self._attesa.values())).arrivo
+            return {
+                "in_coda": True,
+                "reali": len(giocatori),
+                "secondi": max(0, int(ATTESA - (ora - primo_arrivo) + 0.999)),
+                "giocatori": [
+                    {"nome": pilota.nome, "zhuki": pilota.zhuki, "livello": pilota.livello,
+                     "livello_account": pilota.livello_account}
+                    for pilota in giocatori
+                ],
+            }
 
     def annulla(self, uid: str) -> Gara | None:
         """Se la gara è già stata assegnata restituisce la gara, così il client può ritirarsi."""
@@ -84,6 +96,14 @@ class CodaClassificata:
             self._aggiorna(ora)
             assegnazione = self._assegnate.get(uid)
             return assegnazione[0] if assegnazione else None
+
+    def elimina_account(self, uid: str) -> None:
+        with self._blocco:
+            self._attesa.pop(uid, None)
+            self._assegnate = {
+                id_pilota: esito for id_pilota, esito in self._assegnate.items()
+                if all(pilota.id != uid for pilota in esito[0].concorrenti)
+            }
 
     def _aggiorna(self, ora: float) -> None:
         self._attesa = {
@@ -104,7 +124,7 @@ class CodaClassificata:
         id_gara = token_urlsafe(16)
         reali = tuple(voce.pilota for voce in primi)
         concorrenti = [
-            Concorrente(pilota.uid, pilota.nome, pilota.zhuki, pilota.livello, False)
+            Concorrente(pilota.uid, pilota.nome, pilota.zhuki, pilota.livello, False, pilota.livello_account)
             for pilota in reali
         ]
         # In caso di due livelli centrali diversi si usa il più basso.

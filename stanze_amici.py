@@ -140,7 +140,7 @@ class Gestore(BaseHTTPRequestHandler):
         self.rispondi(200, {"stato": "ok"})
 
     def do_POST(self):
-        if self.path in ("/gironi", "/classificata") or self.path.startswith("/corse_classificate/"):
+        if self.path in ("/gironi", "/classificata", "/account") or self.path.startswith("/corse_classificate/"):
             self.gestisci_gironi()
             return
         azione = self.path.removeprefix("/stanze/")
@@ -164,7 +164,8 @@ class Gestore(BaseHTTPRequestHandler):
     def gestisci_gironi(self):
         try:
             lunghezza = int(self.headers.get("Content-Length", "0"))
-            if not 0 < lunghezza <= 8192:
+            limite = 4600000 if self.path == "/account" else 8192
+            if not 0 < lunghezza <= limite:
                 raise ValueError
             dati = json.loads(self.rfile.read(lunghezza))
             if not isinstance(dati, dict):
@@ -178,14 +179,16 @@ class Gestore(BaseHTTPRequestHandler):
                 stato, risposta = richiesta_corsa(self.path.rsplit("/", 1)[-1], dati)
                 self.rispondi(stato, risposta)
                 return
-            if self.path == "/classificata":
+            if self.path == "/account":
+                from account import richiesta_account as gestore
+            elif self.path == "/classificata":
                 from ricerca_classificata import richiesta_classificata as gestore
             else:
                 from gironi import richiesta_gironi as gestore
             stato, risposta = gestore(self.headers.get("Authorization", ""), dati)
         except Exception as errore:
-            self.log_error("Gironi: %s", type(errore).__name__)
-            stato, risposta = 503, {"messaggio": "Girone temporaneamente non disponibile"}
+            self.log_error("API Zhuki: %s", type(errore).__name__)
+            stato, risposta = 503, {"messaggio": "Operazione online temporaneamente non disponibile. Riprova."}
         self.rispondi(stato, risposta)
 
     def rispondi(self, stato, risposta):
@@ -203,6 +206,9 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8765")))
     parser.add_argument("--locale-temporaneo", action="store_true")
     args = parser.parse_args()
+    if os.environ.get("ZHUKI_FIREBASE_ADMIN_JSON"):
+        from account import controlla_eliminazioni
+        threading.Thread(target=controlla_eliminazioni, daemon=True).start()
     with ThreadingHTTPServer((args.host, args.port), Gestore) as server:
         if not args.locale_temporaneo:
             server.serve_forever()

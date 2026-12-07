@@ -51,7 +51,7 @@ def intero(valore, minimo=0, massimo=2147483647):
 
 def snapshot(documento):
     try:
-        file = json.loads((documento.to_dict() or {}).get("snapshot", "{}"))
+        file = json.loads((documento.to_dict() or {}).get("snapshot", ""))
     except (TypeError, ValueError):
         return {}
     if not isinstance(file, dict):
@@ -201,8 +201,8 @@ def richiesta_gironi(authorization, dati):
 
     app, db = firebase()
     try:
-        uid = auth.verify_id_token(token[1], app=app)["uid"]
-    except (auth.InvalidIdTokenError, ValueError):
+        uid = auth.verify_id_token(token[1], app=app, check_revoked=True)["uid"]
+    except (auth.InvalidIdTokenError, auth.UserNotFoundError, auth.UserDisabledError, ValueError):
         return 401, {"messaggio": "Sessione Google scaduta"}
     esito = transactional(particolari)(db.transaction(), db, uid, azione, id_premio)
     return 200, esito

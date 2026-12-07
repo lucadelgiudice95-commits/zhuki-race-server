@@ -41,6 +41,13 @@ def sessione(gara, uid):
             "classificata": True, "host_bot": corsa["host"] == uid, "seed": gara.seed,
         }
 
+def elimina_gare_account(uid):
+    with BLOCCO:
+        for codice, corsa in list(CORSE.items()):
+            if uid in corsa["token"]:
+                del CORSE[codice]
+
+
 def campione(corsa, concorrente, dati, ora):
     if not isinstance(dati, dict):
         return

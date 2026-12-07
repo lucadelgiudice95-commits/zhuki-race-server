@@ -22,10 +22,18 @@ def richiesta_classificata(authorization, dati):
     from firebase_admin import auth
 
     app, db = firebase()
+    from account import blocco_account
+
     try:
-        uid = auth.verify_id_token(token, app=app)["uid"]
-    except (auth.InvalidIdTokenError, ValueError):
+        uid = auth.verify_id_token(token, app=app, check_revoked=True)["uid"]
+    except (auth.InvalidIdTokenError, auth.UserNotFoundError, auth.UserDisabledError, ValueError):
         return 401, {"messaggio": "Sessione Google scaduta"}
+
+    with blocco_account(uid):
+        return _ricerca(db, uid, azione)
+
+
+def _ricerca(db, uid, azione):
 
     if azione == "annulla":
         gara = CODA.annulla(uid)
@@ -45,5 +53,7 @@ def richiesta_classificata(authorization, dati):
         zhuki = "piaggio"
     zhuki = zhuki.lower()
     livello = intero(comune.get("progressi", {}).get(zhuki), 1, 30)
-    gara = CODA.cerca(Pilota(uid, profilo["profilo"]["nickname"], zhuki, livello))
+    livelli = config(file.get("livelli.cfg")).get("giocatore", {})
+    livello_account = intero(livelli.get("livello"), 1, 99)
+    gara = CODA.cerca(Pilota(uid, profilo["profilo"]["nickname"], zhuki, livello, livello_account))
     return 200, {"gara": sessione(gara, uid)} if gara else CODA.stato(uid)
