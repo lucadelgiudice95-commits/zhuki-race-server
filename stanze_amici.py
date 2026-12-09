@@ -140,7 +140,7 @@ class Gestore(BaseHTTPRequestHandler):
         self.rispondi(200, {"stato": "ok"})
 
     def do_POST(self):
-        if self.path in ("/gironi", "/classificata", "/account") or self.path.startswith("/corse_classificate/"):
+        if self.path in ("/gironi", "/classificata", "/account", "/pass_zhuki") or self.path.startswith("/corse_classificate/"):
             self.gestisci_gironi()
             return
         azione = self.path.removeprefix("/stanze/")
@@ -183,6 +183,8 @@ class Gestore(BaseHTTPRequestHandler):
                 from account import richiesta_account as gestore
             elif self.path == "/classificata":
                 from ricerca_classificata import richiesta_classificata as gestore
+            elif self.path == "/pass_zhuki":
+                from pass_zhuki import richiesta_pass_zhuki as gestore
             else:
                 from gironi import richiesta_gironi as gestore
             stato, risposta = gestore(self.headers.get("Authorization", ""), dati)
@@ -221,3 +223,4 @@ if __name__ == "__main__":
                     pulisci_stanze(time.monotonic())
                     if STANZE:
                         ultima_attivita = time.monotonic()
+

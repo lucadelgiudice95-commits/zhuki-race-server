@@ -6,6 +6,7 @@ import re
 from threading import Lock
 
 from gironi import firebase
+from pass_zhuki import RACCOLTA_RISCATTI
 
 BLOCCHI_ACCOUNT = tuple(Lock() for _ in range(64))
 FILE_PROFILO = "zhuki_salvataggi"
@@ -22,7 +23,7 @@ def blocco_account(uid):
 
 def _congela(tx, db, uid):
     tx.set(db.collection(FILE_PROFILO).document(uid), {"eliminazione": True})
-    for raccolta in ("zhuki_classifiche", "zhuki_stagioni_account"):
+    for raccolta in ("zhuki_classifiche", "zhuki_stagioni_account", RACCOLTA_RISCATTI):
         tx.delete(db.collection(raccolta).document(uid))
 
 
@@ -163,3 +164,4 @@ def richiesta_account(authorization, dati):
             return _elimina(db, auth, app, uid, transactional)
     except (ValueError, auth.InvalidIdTokenError, auth.UserNotFoundError, auth.UserDisabledError):
         return 401, {"messaggio": "Sessione Google scaduta. Accedi di nuovo e riprova"}
+
