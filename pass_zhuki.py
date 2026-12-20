@@ -96,8 +96,13 @@ def _apri_scarabeo(valute, bozzoli, indice, zhuki):
     valute.incrementa("player", "foglie", foglie)
     valute.incrementa("valute", "gemme_covo", gemme, 10)
     bozzoli.incrementa("bozzoli", zhuki, quantita)
+    bottino = {"rarita": RARITA[indice], "monete": monete, "foglie": foglie,
+               "bozzoli": quantita, "gemme": gemme, "bozzoli_zhuki": {"id": zhuki}}
     if randbelow(5) < 4:
-        valute.incrementa("frammenti_accessori", f"{randbelow(3)}_{indice}", 1 + randbelow(2))
+        frammento, quantita_frammenti = f"{randbelow(3)}_{indice}", 1 + randbelow(2)
+        valute.incrementa("frammenti_accessori", frammento, quantita_frammenti)
+        bottino["frammenti_accessorio"] = {"id": frammento, "quantita": quantita_frammenti}
+    return bottino
 
 
 def _riscuoti(tx, profilo, registro, stagione, scelte, zhuki_per_rarita):
@@ -121,6 +126,7 @@ def _riscuoti(tx, profilo, registro, stagione, scelte, zhuki_per_rarita):
             if valute.leggi(stagione, chiave, False) is True:
                 registrati[chiave] = True
     riscossi = aperti = 0
+    aperture = []
     ripristinato = False
     for soglia, corsia in scelte:
         chiave = f"premio_{soglia}_{corsia}"
@@ -134,13 +140,18 @@ def _riscuoti(tx, profilo, registro, stagione, scelte, zhuki_per_rarita):
         premio = PREMI[soglia][corsia]
         valute.incrementa("valute", "scarabini", premio.get("monete", 0), 1000)
         valute.incrementa("player", "foglie", premio.get("foglie", 0))
+        prima_apertura = len(aperture)
         for indice, rarita in enumerate(RARITA):
             for _ in range(premio.get(rarita, 0)):
                 candidati = zhuki_per_rarita.get(rarita, ())
                 if not candidati:
                     return 400, {"messaggio": "Catalogo Zhuki non disponibile sul dispositivo"}
-                _apri_scarabeo(valute, bozzoli, indice, candidati[randbelow(len(candidati))])
+                aperture.append(_apri_scarabeo(valute, bozzoli, indice, candidati[randbelow(len(candidati))]))
                 aperti += 1
+        # I premi fissi sono già accreditati: mostrali con il primo Scarabeo della tappa.
+        if len(aperture) > prima_apertura:
+            for valuta in ("monete", "foglie"):
+                aperture[prima_apertura][valuta] += premio.get(valuta, 0)
         for cosmetico in ("titolo", "cornice"):
             if premio.get(cosmetico):
                 valute.scrivi("pass_zhuki_cosmetici", cosmetico, True)
@@ -159,7 +170,7 @@ def _riscuoti(tx, profilo, registro, stagione, scelte, zhuki_per_rarita):
         tx.update(profilo, {"snapshot": snapshot})
     if registrati != precedenti:
         tx.set(registro, {stagione: registrati}, merge=True)
-    return 200, {"ok": True, "riscossi": riscossi, "aperti": aperti}
+    return 200, {"ok": True, "riscossi": riscossi, "aperti": aperti, "aperture": aperture}
 
 
 def richiesta_pass_zhuki(authorization, dati):
