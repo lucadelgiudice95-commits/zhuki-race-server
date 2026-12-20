@@ -164,7 +164,7 @@ class Gestore(BaseHTTPRequestHandler):
     def gestisci_gironi(self):
         try:
             lunghezza = int(self.headers.get("Content-Length", "0"))
-            limite = 4600000 if self.path == "/account" else 8192
+            limite = 4600000 if self.path == "/account" else 32768 if self.path == "/classificata" else 8192
             if not 0 < lunghezza <= limite:
                 raise ValueError
             dati = json.loads(self.rfile.read(lunghezza))
