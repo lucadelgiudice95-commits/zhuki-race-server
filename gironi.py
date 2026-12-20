@@ -68,6 +68,7 @@ def snapshot(documento):
         "rango_iniziale": sum(totale >= soglia for soglia in SOGLIE),
         "settimana": intero(stagione.get("settimana"), -1),
         "gare": intero(stagione.get("gare")), "punti": intero(stagione.get("elitre")),
+        "punteggio_netto": stagione.get("punteggio_netto") is True,
         "ricevute": config(file.get("save.cfg")).get("scarabei_riscossi", {}),
         "profilo": {"nickname": str(profilo.get("nickname") or "Giocatore")[:32],
                     "avatar": intero(profilo.get("avatar"), 1, 12),
@@ -167,7 +168,13 @@ def particolari(tx, db, uid, azione, id_premio):
         membro = dict(prima or {"id": uid, "ingresso": now, "elitre_stagione": 0, "gare": 0})
         membro.update(dati["profilo"])
         if partecipa:
-            membro["elitre_stagione"] = max(membro["elitre_stagione"], dati["punti"])
+            # Il nuovo client salva il punteggio netto: deve poter diminuire.
+            # Un client precedente non può sovrascrivere i punti già migrati.
+            if dati["punteggio_netto"]:
+                membro["elitre_stagione"] = dati["punti"]
+                membro["punteggio_netto"] = True
+            elif not membro.get("punteggio_netto"):
+                membro["elitre_stagione"] = max(membro["elitre_stagione"], dati["punti"])
             membro["gare"] = max(membro["gare"], dati["gare"])
         if membro != prima:
             gruppo["membri"][uid] = membro
